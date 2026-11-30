@@ -6,7 +6,7 @@ const { validate } = require('../middleware/validate');
 const conversations = require('../controllers/conversationController');
 const { chatSchema, chat } = require('../controllers/chatController');
 const { guestChatSchema, guestChat } = require('../controllers/guestChatController');
-const { checkConnection } = require('../services/ollamaService');
+const aiService = require('../services/aiService');
 const { classifyIntent } = require('../intent/intentClassifier');
 const { isConfigured } = require('../services/supabaseService');
 
@@ -21,19 +21,22 @@ const chatRateLimit = require('express-rate-limit').rateLimit({
 });
 
 router.get('/health', async (req, res) => {
-  let ollamaStatus;
+  let aiStatus;
   try {
-    ollamaStatus = await checkConnection();
+    aiStatus = await aiService.checkConnection();
   } catch (error) {
-    ollamaStatus = {
+    aiStatus = {
+      provider: aiService.provider,
+      model: aiService.model,
       available: false,
-      model: config.ollamaModel,
+      modelAvailable: false,
       error: error.message,
     };
   }
   res.json({
     status: 'ok',
-    ollama: ollamaStatus,
+    ai: aiStatus,
+    ollama: aiStatus.provider === 'ollama' ? aiStatus : null,
     supabaseConfigured: isConfigured(),
   });
 });

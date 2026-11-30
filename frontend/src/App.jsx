@@ -25,7 +25,8 @@ import { apiRequest, streamChat } from './services/api';
 import { loadConversations, saveConversations } from './services/localChatStore';
 
 const LANGUAGES = ['Auto', 'Python', 'JavaScript', 'Java', 'C', 'C++', 'HTML', 'CSS', 'SQL'];
-const ALLOWED_EXTENSIONS = /\.(txt|md|py|js|jsx|ts|tsx|java|c|h|cpp|hpp|html|css|sql|json|xml|yml|yaml|sh|go|rs)$/i;
+const TEXT_EXTENSIONS = /\.(txt|md|py|js|jsx|ts|tsx|java|c|h|cpp|hpp|html|css|sql|json|xml|yml|yaml|sh|go|rs)$/i;
+const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 hljs.registerLanguage('python', python);
 hljs.registerLanguage('javascript', javascript);
 hljs.registerLanguage('typescript', typescript);
@@ -152,7 +153,7 @@ function App() {
     } catch (storageError) {
       setError(`Could not load browser chat history: ${storageError.message}`);
     }
-    apiRequest('/api/health').then(setHealth).catch(() => setHealth({ ollama: { available: false } }));
+    apiRequest('/api/health').then(setHealth).catch(() => setHealth({ ai: { provider: 'ollama', available: false } }));
   }, []);
 
   function persistConversations(next) {
@@ -259,7 +260,9 @@ function App() {
       const attachedFiles = isRegeneration ? [] : attachments;
       const sentText = cleanText || 'Please review the attached file.';
       const attachmentText = attachedFiles.length
-        ? `\n\nAttached file contents:\n${attachedFiles.map((file) => `--- ${file.name} ---\n${file.content}`).join('\n\n')}`
+        ? `\n\nAttached files:\n${attachedFiles.map((file) => file.data
+          ? `--- ${file.name} ---`
+          : `--- ${file.name} ---\n${file.content}`).join('\n\n')}`
         : '';
       const userMessage = {
         id: crypto.randomUUID(),
@@ -347,15 +350,31 @@ function App() {
     event.target.value = '';
     const accepted = [];
     for (const file of selected.slice(0, 5 - attachments.length)) {
-      if (!ALLOWED_EXTENSIONS.test(file.name)) {
-        setError(`${file.name}: unsupported file type.`);
+      const extension = file.name.split('.').pop()?.toLowerCase();
+      const mimeType = IMAGE_TYPES[extension]
+        || (extension === 'pdf' ? 'application/pdf' : null)
+        || (extension === 'docx' ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' : null);
+      const isText = TEXT_EXTENSIONS.test(file.name);
+      if (!isText && !mimeType) {
+        setError(`${file.name}: use a code/text file, PDF, DOCX, JPG, PNG, or WebP.`);
         continue;
       }
-      if (file.size > 50000) {
-        setError(`${file.name}: files must be smaller than 50 KB.`);
+      const binaryFile = Boolean(mimeType);
+      if (file.size > (binaryFile ? 4 * 1024 * 1024 : 50000)) {
+        setError(`${file.name}: ${binaryFile ? 'files must be 4 MB or smaller.' : 'text files must be 50 KB or smaller.'}`);
         continue;
       }
-      accepted.push({ name: file.name, content: await file.text() });
+      if (binaryFile) {
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error(`${file.name}: could not read this file.`));
+          reader.readAsDataURL(file);
+        });
+        accepted.push({ name: file.name, content: '', data: dataUrl.split(',')[1], mimeType });
+      } else {
+        accepted.push({ name: file.name, content: await file.text() });
+      }
     }
     setAttachments((existing) => [...existing, ...accepted].slice(0, 5));
   }
@@ -400,8 +419,10 @@ function App() {
   const filteredConversations = useMemo(() => conversations.filter((conversation) =>
     conversation.title.toLowerCase().includes(search.toLowerCase().trim())), [conversations, search]);
   const activeConversation = conversations.find((conversation) => conversation.id === activeId);
-  const profileName = 'Guest';
-  const ollamaReady = Boolean(health?.ollama?.available && health.ollama.modelAvailable);
+  const activeProvider = health?.ai?.provider || 'ollama';
+  const aiReady = health?.ai
+    ? health.ai.available
+    : Boolean(health?.ollama?.available && health.ollama.modelAvailable);
   const isEmpty = messages.length === 0;
 
   return (
@@ -452,16 +473,7 @@ function App() {
           )}
         </nav>
         <div className="sidebar-bottom">
-          <div className={`model-status ${ollamaReady ? '' : 'model-offline'}`}>
-            <span className="status-dot" />
-            <div><strong>{ollamaReady ? health.ollama.model : health?.ollama?.available ? 'Model not installed' : 'Ollama offline'}</strong><small>{ollamaReady ? 'Local model' : 'Open settings for setup'}</small></div>
-            <ChevronDown size={14} />
-          </div>
           <button className="settings-button" onClick={() => setSettingsOpen(true)}><Settings2 size={15} /><span>Settings</span></button>
-          <div className="profile-row">
-            <div className="avatar">{profileName.slice(0, 1).toUpperCase()}</div>
-            <div className="profile-name"><strong>{profileName}</strong><small>Local guest</small></div>
-          </div>
         </div>
       </aside>
 
@@ -476,9 +488,9 @@ function App() {
             </div>
           </div>
           <div className="topbar-actions">
-            <div className="connection-indicator" title={ollamaReady ? 'Ollama model ready' : 'Ollama or configured model unavailable'}>
-                <span className={`status-dot ${ollamaReady ? '' : 'status-dot-off'}`} />
-                <span>{ollamaReady ? 'Connected' : 'Offline'}</span>
+            <div className="connection-indicator" title={activeProvider === 'gemini' ? 'Gemini API key configured on the backend' : aiReady ? 'Ollama model ready' : 'Ollama or configured model unavailable'}>
+                <span className={`status-dot ${aiReady ? '' : 'status-dot-off'}`} />
+                <span>{activeProvider === 'gemini' && aiReady ? 'Configured' : aiReady ? 'Connected' : 'Offline'}</span>
             </div>
             {messages.length > 0 && <button className="icon-button export-button" onClick={exportChat} aria-label="Export chat" title="Export chat"><Download size={17} /></button>}
             <button className="icon-button theme-toggle" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Toggle theme">
@@ -491,7 +503,7 @@ function App() {
           {error && (
             <div className="global-notice error-notice"><span>{error}</span><button className="icon-button" onClick={() => setError('')} aria-label="Dismiss error"><X size={15} /></button></div>
           )}
-          {!ollamaReady && !isEmpty && (
+          {activeProvider === 'ollama' && !aiReady && !isEmpty && (
             <div className="ollama-warning"><Zap size={15} /><span>{health?.ollama?.available ? 'The configured model is not installed. Run' : 'Ollama is not connected. Start Ollama, then run'} <code>ollama pull {health?.ollama?.model || 'qwen2.5-coder:3b'}</code> and retry.</span></div>
           )}
           {isEmpty ? (
@@ -515,11 +527,11 @@ function App() {
               {messages.map((message) => (
                 <article className={`message message-${message.role}`} key={message.id}>
                   <div className={`message-avatar ${message.role === 'assistant' ? 'assistant-avatar' : ''}`}>
-                    {message.role === 'user' ? profileName.slice(0, 1).toUpperCase() : <Code2 size={16} />}
+                    {message.role === 'user' ? 'Y' : <Code2 size={16} />}
                   </div>
                   <div className="message-content">
                     <div className="message-meta">
-                      <strong>{message.role === 'user' ? profileName : 'CodeForge'}</strong>
+                      <strong>{message.role === 'user' ? 'You' : 'CodeForge'}</strong>
                       {message.role === 'assistant' && message.agent_type && <span className="agent-chip">{message.agent_type.replaceAll('_', ' ')}</span>}
                       {message.streaming && <span className="typing-indicator"><i /><i /><i /></span>}
                     </div>
@@ -564,8 +576,8 @@ function App() {
             />
             <div className="composer-toolbar">
               <div className="composer-tools">
-                <button className="composer-tool" onClick={() => fileRef.current?.click()} title="Attach code or text files" aria-label="Attach files"><Plus size={17} /></button>
-                <input ref={fileRef} type="file" multiple accept=".txt,.md,.py,.js,.jsx,.ts,.tsx,.java,.c,.h,.cpp,.hpp,.html,.css,.sql,.json,.xml,.yml,.yaml,.sh,.go,.rs" hidden onChange={handleFiles} />
+                <button className="composer-tool" onClick={() => fileRef.current?.click()} title="Attach code, text, PDF, DOCX, or image files" aria-label="Attach files"><Plus size={17} /></button>
+                <input ref={fileRef} type="file" multiple accept=".txt,.md,.py,.js,.jsx,.ts,.tsx,.java,.c,.h,.cpp,.hpp,.html,.css,.sql,.json,.xml,.yml,.yaml,.sh,.go,.rs,.pdf,.docx,.jpg,.jpeg,.png,.webp" hidden onChange={handleFiles} />
                 <div className="language-picker">
                   <button className="language-trigger" onClick={() => setLanguageMenu(!languageMenu)}><Code2 size={14} /><span>{language}</span><ChevronDown size={13} /></button>
                   {languageMenu && (
@@ -607,23 +619,6 @@ function App() {
                 {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}{theme === 'dark' ? 'Light' : 'Dark'}
               </button>
             </div>
-            <div className="settings-row">
-              <div><strong>Ollama runtime</strong><small>{ollamaReady ? 'Connected and ready' : 'Not ready'}</small></div>
-              <span className={`settings-status ${ollamaReady ? 'settings-status-ready' : ''}`}><i />{ollamaReady ? 'Ready' : 'Offline'}</span>
-            </div>
-            <div className="settings-model">
-              <span>Model</span><code>{health?.ollama?.model || 'qwen2.5-coder:3b'}</code>
-            </div>
-            {!ollamaReady && (
-              <div className="settings-help">
-                <p>{health?.ollama?.available ? 'The Ollama service is reachable, but this model is not installed.' : 'Install Ollama for Windows and make sure its service is running.'}</p>
-                <code>ollama pull {health?.ollama?.model || 'qwen2.5-coder:3b'}</code>
-              </div>
-            )}
-            <button className="secondary-button refresh-health" onClick={() => apiRequest('/api/health').then(setHealth).catch((requestError) => setError(requestError.message))}>
-              <Zap size={14} /> Recheck connection
-            </button>
-            <p className="settings-footnote">To change the Ollama model or endpoint, edit <code>OLLAMA_MODEL</code> or <code>OLLAMA_BASE_URL</code> in <code>D:\codeforge\.env</code>, then restart the API.</p>
           </section>
         </div>
       )}

@@ -29,9 +29,15 @@ CodeForge opens directly to chat without sign-in, email, phone, or an account se
 
 The guest chat endpoint is unauthenticated and is bound to `127.0.0.1`, so it is intended for local use only. CodeForge never executes submitted code.
 
-## Ollama configuration
+## AI provider configuration
 
-Ollama normally serves its API at `http://localhost:11434`; the default model is `qwen2.5-coder:3b`. To override these defaults, set `OLLAMA_BASE_URL` or `OLLAMA_MODEL` in the root `.env` file. Copy `.env.example` to `.env` only if you need custom configuration.
+CodeForge uses Ollama locally by default. It selects Gemini automatically when `GEMINI_API_KEY` is set in the backend environment. Get a key from [Google AI Studio](https://aistudio.google.com/apikey), then add `GEMINI_API_KEY` as a backend environment secret. Never put it in frontend variables or commit it to source control. The default Gemini model is `gemini-3.8-flash`; set `GEMINI_MODEL` to change it.
+
+When no Gemini key is set, Ollama normally serves its API at `http://localhost:11434`; the default model is `qwen2.5-coder:3b`. To override these defaults, set `OLLAMA_BASE_URL` or `OLLAMA_MODEL` in the root `.env` file. Copy `.env.example` to `.env` only if you need custom configuration.
+
+For local Ollama photo support, install the vision model once with `ollama pull qwen2.5vl:3b`. CodeForge selects it automatically for image messages; text/code chats continue to use the coder model. Gemini supports image messages with the same attachment flow. PDF and DOCX uploads have their readable text extracted locally. Scanned PDFs need to be attached as images for vision analysis.
+
+The attachment picker accepts code/text files, PDF, DOCX, JPG, PNG, and WebP files (up to 4 MB each for documents/images).
 
 ## Supabase
 

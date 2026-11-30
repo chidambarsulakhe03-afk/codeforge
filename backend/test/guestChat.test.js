@@ -16,3 +16,19 @@ test('rejects empty messages and excessive conversation context', () => {
     context: Array.from({ length: 21 }, () => ({ role: 'user', content: 'context' })),
   }).success, false);
 });
+
+test('accepts supported document and image attachments but rejects mismatched types', () => {
+  const parsed = guestChatSchema.safeParse({
+    message: 'Summarize these files',
+    attachments: [
+      { name: 'notes.txt', content: 'hello' },
+      { name: 'report.pdf', data: 'JVBERi0=', mimeType: 'application/pdf' },
+      { name: 'photo.png', data: 'aGVsbG8=', mimeType: 'image/png' },
+    ],
+  });
+  assert.equal(parsed.success, true);
+  assert.equal(guestChatSchema.safeParse({
+    message: 'Read this',
+    attachments: [{ name: 'photo.png', data: 'aGVsbG8=', mimeType: 'application/pdf' }],
+  }).success, false);
+});

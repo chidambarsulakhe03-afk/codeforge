@@ -42,14 +42,17 @@ async function classifyAmbiguousRequest(message) {
 }
 
 async function streamChat(messages, onToken, signal) {
+  const model = messages.some((message) => message.images?.length)
+    ? config.ollamaVisionModel
+    : config.ollamaModel;
   let response;
   try {
     response = await fetch(`${config.ollamaBaseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: config.ollamaModel,
-        messages,
+        model,
+        messages: messages.map(({ imageMimeTypes, ...message }) => message),
         stream: true,
         keep_alive: config.ollamaKeepAlive,
       }),
@@ -65,7 +68,7 @@ async function streamChat(messages, onToken, signal) {
   if (!response.ok) {
     const detail = await response.text().catch(() => '');
     const modelError = new Error(response.status === 404
-      ? `Ollama model "${config.ollamaModel}" was not found. Run "ollama pull ${config.ollamaModel}".`
+      ? `Ollama model "${model}" was not found. Run "ollama pull ${model}".`
       : `Ollama request failed (HTTP ${response.status})${detail ? `: ${detail.slice(0, 300)}` : ''}`);
     modelError.status = 503;
     throw modelError;

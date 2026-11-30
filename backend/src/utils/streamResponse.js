@@ -1,4 +1,4 @@
-const ollama = require('../services/ollamaService');
+const aiService = require('../services/aiService');
 
 async function streamResponse(res, messages, onComplete, signal) {
   res.set({
@@ -15,7 +15,7 @@ async function streamResponse(res, messages, onComplete, signal) {
   };
   let answer = '';
   try {
-    await ollama.streamChat(messages, (token) => {
+    await aiService.streamChat(messages, (token) => {
       answer += token;
       send({ type: 'token', token });
     }, signal);

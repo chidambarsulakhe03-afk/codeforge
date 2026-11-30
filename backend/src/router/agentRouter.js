@@ -1,13 +1,13 @@
 const { classifyIntent } = require('../intent/intentClassifier');
 const { agentNames, agentPrompts } = require('../agents/agentPrompts');
-const ollama = require('../services/ollamaService');
+const aiService = require('../services/aiService');
 
 async function routeToAgent(message, language) {
   const { agentType } = classifyIntent(message);
   let selectedAgent = agentType;
   if (selectedAgent === 'general') {
     try {
-      selectedAgent = await ollama.classifyAmbiguousRequest(message);
+      selectedAgent = await aiService.classifyAmbiguousRequest(message);
     } catch (error) {
       console.warn('Ambiguous intent classification fell back to the general assistant:', error.message);
     }
